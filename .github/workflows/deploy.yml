@@ -1,0 +1,72 @@
+name: Deploy Telegram Bot
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.11"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Create .env file
+        run: |
+          echo "TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}" >> .env
+          echo "SPLITWISE_API_KEY=${{ secrets.SPLITWISE_API_KEY }}" >> .env
+          echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> .env
+
+      - name: Test bot configuration
+        run: |
+          python -c "
+          from config import Config
+          print('✅ Configuration loaded successfully')
+          print('✅ Telegram token:', 'SET' if Config.TELEGRAM_BOT_TOKEN else 'MISSING')
+          print('✅ Splitwise key:', 'SET' if Config.SPLITWISE_API_KEY else 'MISSING') 
+          print('✅ Gemini key:', 'SET' if Config.GEMINI_API_KEY else 'MISSING')
+          "
+
+      - name: Test imports
+        run: |
+          python -c "
+          import bot
+          import voice_handler
+          import expense_parser
+          print('✅ All modules imported successfully')
+          "
+
+      - name: Run bot
+        run: |
+          echo "🚀 Starting Telegram bot..."
+          python bot.py &
+          BOT_PID=$!
+          echo "Bot started with PID: $BOT_PID"
+
+          # Keep the bot running
+          while true; do
+            if ! kill -0 $BOT_PID 2>/dev/null; then
+              echo "❌ Bot process died, restarting..."
+              python bot.py &
+              BOT_PID=$!
+              echo "Bot restarted with PID: $BOT_PID"
+            fi
+            sleep 30
+          done
